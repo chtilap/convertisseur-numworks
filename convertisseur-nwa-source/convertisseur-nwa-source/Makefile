@@ -76,4 +76,4 @@ clean:
 	@echo "CLEAN"
 	$(Q) rm -rf $(BUILD_DIR)
 
-$(BUILD_DIR)/src/main.o: src/logic.h src/units.h
+$(BUILD_DIR)/src/main.o: src/logic.h src/units.h src/formulas.h

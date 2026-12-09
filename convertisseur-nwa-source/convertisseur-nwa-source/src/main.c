@@ -13,6 +13,7 @@ const uint32_t eadk_api_level __attribute__((section(".rodata.eadk_api_level")))
 #define C_ERR  0xF800
 
 #define KEY_QUIT 100
+#define SECTION_TITLE(s) (s==0?"Electricite":s==1?"Maths":s==2?"Geometrie":s==3?"Physique":"Chimie")
 
 /* ---------- petits utilitaires ---------- */
 static char *sc(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
@@ -198,45 +199,60 @@ static int screen_conv(Kb *kb) {
 }
 
 /* ---------- ecran de formule ---------- */
+/* copie le i-eme mot (separe par des espaces) de s dans o */
+static void tok(const char *s, int i, char *o) {
+  int n = 0;
+  for (;;) {
+    while (*s == ' ') s++;
+    if (!*s) { o[0] = 0; return; }
+    const char *p = s;
+    while (*s && *s != ' ') s++;
+    if (n == i) { int l = (int)(s - p); if (l > 15) l = 15; memcpy(o, p, (size_t)l); o[l] = 0; return; }
+    n++;
+  }
+}
+
 static void draw_formula(const Formula *f, int fi, int nf, int cur, int unk,
-                         char buf[4][24], int ok, double res) {
-  char l[40], r[16], *p;
+                         char buf[6][24], int ok, double res) {
+  char l[48], r[16], *p;
   p = sc(l, "< "); p = sc(p, f->name); sc(p, " >");
   p = sitoa(r, fi + 1); p = sc(p, "/"); sitoa(p, nf);
   header(l, r);
-  for (int i = 0; i < 4; i++) {
-    int y = 24 + i * 36;
+  for (int i = 0; i < 6; i++) {
+    int y = 22 + i * 28;
     eadk_color_t bg = (i == cur && i < f->nv) ? C_SEL : C_BG;
-    rect(0, y, 320, 34, bg);
+    rect(0, y, 320, 27, bg);
     if (i >= f->nv) continue;
-    ltext(f->n[i], 8, y + 8, C_FG, bg);
-    text(f->u[i], 8 + 10 * slen(f->n[i]) + 8, y + 12, C_GRAY, bg);
-    char val[40];
+    char nm[16], un[16], val[40];
+    tok(f->vars, i, nm);
+    tok(f->units, i, un);
+    ltext(nm, 8, y + 4, C_FG, bg);
+    text(un, 8 + 10 * slen(nm) + 8, y + 8, C_GRAY, bg);
     if (i == unk) {
-      if (!ok) ltext("= ?", 134, y + 8, C_GRAY, bg);
-      else if (res != res || res > 1e308 || res < -1e308) ltext("= erreur", 134, y + 8, C_ERR, bg);
-      else { fmt_num(res, val); ltext("=", 134, y + 8, C_RES, bg); ltext(val, 150, y + 8, C_RES, bg); }
+      if (!ok) ltext("= ?", 134, y + 4, C_GRAY, bg);
+      else if (res != res || res > 1e308 || res < -1e308) ltext("= erreur", 134, y + 4, C_ERR, bg);
+      else { fmt_num(res, val); ltext("=", 134, y + 4, C_RES, bg); ltext(val, 150, y + 4, C_RES, bg); }
     } else {
       char *q = sc(val, buf[i]);
       if (i == cur) sc(q, "_");
-      ltext(val, 150, y + 8, C_FG, bg);
+      ltext(val, 150, y + 4, C_FG, bg);
     }
   }
-  rect(0, 170, 320, 70, C_BG);
-  text("Haut/Bas: variable   OK: inconnue", 6, 182, C_GRAY, C_BG);
-  text("Gauche/Droite: autre formule", 6, 198, C_GRAY, C_BG);
-  text("Retour: liste", 6, 214, C_GRAY, C_BG);
+  rect(0, 192, 320, 48, C_BG);
+  text("Haut/Bas: variable   OK: inconnue", 6, 194, C_GRAY, C_BG);
+  text("Gauche/Droite: autre formule", 6, 208, C_GRAY, C_BG);
+  text("Retour: liste", 6, 222, C_GRAY, C_BG);
 }
 
-static int screen_formula(Kb *kb, int first, int nf, int *idxp) {
+static int screen_formula(Kb *kb, const int *list, int nf, int *idxp) {
   int idx = *idxp, cur = 1, unk = 0;
-  char buf[4][24];
-  int len[4];
-  for (int i = 0; i < 4; i++) { buf[i][0] = 0; len[i] = 0; }
+  char buf[6][24];
+  int len[6];
+  for (int i = 0; i < 6; i++) { buf[i][0] = 0; len[i] = 0; }
   rect(0, 0, 320, 240, C_BG);
   for (;;) {
-    const Formula *f = &FORMULAS[first + idx];
-    double v[4] = {0, 0, 0, 0};
+    const Formula *f = &FORMULAS[list[idx]];
+    double v[6] = {0, 0, 0, 0, 0, 0};
     int ok = 1;
     for (int i = 0; i < f->nv; i++) if (i != unk && !parse_num(buf[i], &v[i])) ok = 0;
     double res = ok ? solve(f, unk, v) : 0;
@@ -250,29 +266,32 @@ static int screen_formula(Kb *kb, int first, int nf, int *idxp) {
     else if (k == eadk_key_left || k == eadk_key_right) {
       idx = (k == eadk_key_left) ? (idx + nf - 1) % nf : (idx + 1) % nf;
       cur = 1; unk = 0;
-      for (int i = 0; i < 4; i++) { buf[i][0] = 0; len[i] = 0; }
+      for (int i = 0; i < 6; i++) { buf[i][0] = 0; len[i] = 0; }
     }
     else if (cur != unk) edit_key(buf[cur], &len[cur], k);
   }
 }
 
-static int flow_formulas(Kb *kb) {
-  int g = 0, f = 0;
-  const char *gn[NGROUPS];
-  for (int i = 0; i < NGROUPS; i++) gn[i] = GROUPS[i].name;
+/* sec : index de section (Electricite, Maths, ...) */
+static int flow_formulas(Kb *kb, int sec) {
+  const Section *S = &SECTIONS[sec];
+  const char *gn[12];
+  int g = 0;
+  for (int i = 0; i < S->count; i++) gn[i] = GNAMES[S->first + i];
   for (;;) {
-    int r = menu(kb, "Formules d'electricite", gn, NGROUPS, &g);
+    int r = menu(kb, SECTION_TITLE(sec), gn, S->count, &g);
     if (r == -1) return 0;
     if (r == -2) return 1;
-    const Group *G = &GROUPS[g];
-    const char *fn[16];
-    for (int i = 0; i < G->count; i++) fn[i] = FORMULAS[G->first + i].name;
-    f = 0;
+    int list[48], nf = 0;
+    const char *fn[48];
+    for (int i = 0; i < NFORMULAS && nf < 48; i++)
+      if (FORMULAS[i].grp == S->first + g) { list[nf] = i; fn[nf] = FORMULAS[i].name; nf++; }
+    int f = 0;
     for (;;) {
-      int r2 = menu(kb, G->name, fn, G->count, &f);
+      int r2 = menu(kb, GNAMES[S->first + g], fn, nf, &f);
       if (r2 == -1) break;
       if (r2 == -2) return 1;
-      if (screen_formula(kb, G->first, G->count, &f)) return 1;
+      if (screen_formula(kb, list, nf, &f)) return 1;
     }
   }
 }
@@ -283,12 +302,14 @@ int main(int argc, char *argv[]) {
   Kb kb;
   kb.prev = eadk_keyboard_scan();
   kb.rep = -1; kb.t0 = 0; kb.last = 0;
-  static const char *const items[] = {"Conversions d'unites", "Formules d'electricite"};
+  static const char *const items[] = {
+    "Conversions d'unites", "Formules : Electricite", "Formules : Maths",
+    "Formules : Geometrie", "Formules : Physique", "Formules : Chimie"};
   int sel = 0;
   for (;;) {
-    int r = menu(&kb, "Convertisseur", items, 2, &sel);
+    int r = menu(&kb, "Convertisseur", items, 6, &sel);
     if (r < 0) return 0;
     if (r == 0) { if (screen_conv(&kb)) return 0; }
-    else { if (flow_formulas(&kb)) return 0; }
+    else { if (flow_formulas(&kb, r - 1)) return 0; }
   }
 }
